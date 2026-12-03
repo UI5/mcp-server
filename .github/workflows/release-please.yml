@@ -20,28 +20,67 @@ jobs:
     - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
       id: release
       with:
-        token: ${{secrets.GH_OPENUI5BOT}}
-  publish-package:
+        token: ${{secrets.GITHUB_TOKEN}}
+  # Build dependencies and package scripts run without publishing credentials.
+  build-package:
     needs: pull-request
     if: ${{needs.pull-request.outputs.releases_created && toJson(fromJson(needs.pull-request.outputs.paths_released)) != '[]'}}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{steps.package-artifact.outputs.artifact-id}}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Node.js LTS
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        package-manager-cache: false
+        node-version: 24.x
+    - name: Install dependencies
+      run: npm ci
+    - name: Run build
+      run: npm run build
+    - name: Pack built package
+      run: npm pack --pack-destination "$RUNNER_TEMP"
+    - name: Upload built package
+      id: package-artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: npm-package-${{github.run_attempt}}
+        path: ${{runner.temp}}/ui5-mcp-server-*.tgz
+        if-no-files-found: error
+
+  publish-package:
+    needs: build-package
     runs-on: ubuntu-24.04
     permissions:
       id-token: write # Required for trusted publishing via OIDC (https://docs.npmjs.com/trusted-publishers)
     # The GitHub Actions Environment configured for the trusted publisher
     environment: npmjs:@ui5/mcp-server
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Node.js LTS
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
+        package-manager-cache: false
         node-version: 24.x
-    - name: Install dependencies
-      run: npm ci
-    - name: Run build
-      run: npm run build
+    # An empty ID would download every artifact; fail before that can happen.
+    - name: Validate package artifact ID
+      env:
+        ARTIFACT_ID: ${{needs.build-package.outputs.artifact-id}}
+      run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
+    - name: Download built package
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{needs.build-package.outputs.artifact-id}}
+        path: ${{runner.temp}}/npm-package
+        digest-mismatch: error
+    # Publish the verified tarball without checking out or executing repository code.
     - name: Publish to npm
-      run: npm publish --access public
+      run: npm publish "$RUNNER_TEMP"/npm-package/*.tgz --ignore-scripts --access public
 
   publish-mcp-registry:
     needs: [pull-request, publish-package]
