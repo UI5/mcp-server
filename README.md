@@ -6,7 +6,6 @@ A [Model Context Protocol](https://modelcontextprotocol.io/) server for UI5 appl
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-v2.1%20adopted-ff69b4.svg)](https://github.com/UI5/mcp-server?tab=coc-ov-file#readme)
 [![REUSE status](https://api.reuse.software/badge/github.com/UI5/mcp-server)](https://api.reuse.software/info/github.com/UI5/mcp-server)
 [![npm Package Version](https://badge.fury.io/js/%40ui5%2Fmcp-server.svg)](https://www.npmjs.com/package/@ui5/mcp-server)
-[![Coverage Status](https://coveralls.io/repos/github/UI5/mcp-server/badge.svg)](https://coveralls.io/github/UI5/mcp-server)
 
 ## Description
 
