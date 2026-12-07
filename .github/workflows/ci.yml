@@ -55,7 +55,3 @@ jobs:
 
     - name: Run unit tests
       run: npm run coverage
-
-    - name: Send report to Coveralls
-      uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
-      continue-on-error: true # Do not fail the job if coverage reporting fails (e.g. service is down)
