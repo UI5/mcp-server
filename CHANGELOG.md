@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/UI5/mcp-server/compare/v0.3.3...v0.3.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **create_ui5_app:** Reject redirects for OData metadata requests ([566d1d3](https://github.com/UI5/mcp-server/commit/566d1d38a5994182a40ed6d37ce0d7bcdc82447f))
+
 ## [0.3.3](https://github.com/UI5/mcp-server/compare/v0.3.2...v0.3.3) (2026-11-10)
 
 
