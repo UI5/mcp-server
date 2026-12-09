@@ -15,7 +15,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: 'Run in dry-run mode (install and login only, no publishing)'
+        description: 'Skip publishing; validate installation only off main, install and login on main'
         required: false
         type: boolean
         default: true
@@ -31,7 +31,11 @@ permissions: {}
 
 jobs:
   validate-mcp-publisher:
-    if: github.event_name == 'pull_request'
+    # PRs and non-main dry runs must not receive publishing credentials.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run == true &&
+       github.ref != 'refs/heads/main')
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -52,12 +56,11 @@ jobs:
       run: ./mcp-publisher --version
 
   publish-mcp-registry:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.ref == 'refs/heads/main' ||
-       (github.event_name == 'workflow_dispatch' && inputs.dry_run == true))
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Configure this environment to allow only the main branch.
+    environment: mcp-registry
     permissions:
-      id-token: write
+      id-token: write # Required for MCP Registry authentication via GitHub OIDC
       contents: read
     runs-on: ubuntu-24.04
     steps:
