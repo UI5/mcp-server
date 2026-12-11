@@ -4,7 +4,8 @@ import {getLogger} from "@ui5/logger";
 import {InvalidInputError} from "../../utils.js";
 import {getManifestSchema, getManifestVersion} from "../../utils/ui5Manifest.js";
 import {isAbsolute} from "path";
-import {createValidateFunction} from "./createValidationFunction.js";
+import {fetchCdn} from "../../utils/cdnHelper.js";
+import {validateManifest} from "@ui5/manifest";
 
 const log = getLogger("tools:run_manifest_validation:runValidation");
 
@@ -40,8 +41,10 @@ export default async function runValidation(manifestPath: string): Promise<RunSc
 	const manifestVersion = await getManifestVersion(manifest);
 	log.info(`Using manifest version: ${manifestVersion}`);
 	const ui5ManifestSchema = await getManifestSchema(manifestVersion);
-	const validate = await createValidateFunction(ui5ManifestSchema);
-	const isValid = validate(manifest);
+	const {valid: isValid, errors} = await validateManifest(manifest, {
+		schema: ui5ManifestSchema,
+		loadSchema: fetchCdn,
+	});
 
 	if (isValid) {
 		log.info("Manifest validation successful");
@@ -51,19 +54,6 @@ export default async function runValidation(manifestPath: string): Promise<RunSc
 			errors: [],
 		};
 	}
-
-	// Map AJV errors to our schema format
-	const validationErrors = validate.errors ?? [];
-	const errors = validationErrors.map((error): RunSchemaValidationResult["errors"][number] => {
-		return {
-			keyword: error.keyword ?? "",
-			instancePath: error.instancePath ?? "",
-			schemaPath: error.schemaPath ?? "",
-			params: error.params ?? {},
-			propertyName: error.propertyName,
-			message: error.message,
-		};
-	});
 
 	log.info(`Manifest validation failed with ${errors.length} error(s)`);
 

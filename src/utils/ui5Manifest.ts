@@ -2,13 +2,14 @@ import {getLogger} from "@ui5/logger";
 import {fetchCdn} from "./cdnHelper.js";
 import {Mutex} from "async-mutex";
 import semver from "semver";
+import type {MappingFile} from "@ui5/manifest";
 
 const log = getLogger("utils:ui5Manifest");
 
 const schemaCache = new Map<string, object>();
 const fetchSchemaMutex = new Mutex();
 
-let UI5ToManifestVersionMapping: Record<string, string> | null = null;
+let UI5ToManifestVersionMapping: MappingFile | null = null;
 const MAPPING_URL = "https://raw.githubusercontent.com/UI5/manifest/main/mapping.json";
 const ui5ToManifestVersionMappingMutex = new Mutex();
 const LOWEST_SUPPORTED_MANIFEST_VERSION = "1.48.1";
@@ -30,7 +31,7 @@ async function getUI5toManifestVersionMapping() {
 		const mapping = await fetchCdn(MAPPING_URL);
 		log.info(`Fetched UI5 to manifest version mapping from ${MAPPING_URL}`);
 
-		UI5ToManifestVersionMapping = mapping as Record<string, string>;
+		UI5ToManifestVersionMapping = mapping as MappingFile;
 
 		return UI5ToManifestVersionMapping;
 	} finally {
@@ -60,6 +61,12 @@ async function fetchSchema(manifestVersion: string) {
 	}
 }
 
+function getMappedManifestVersions(mapping: MappingFile): string[] {
+	return Object.values(mapping.$byUI5Version ?? {})
+		.flatMap((entry) => Object.values(entry?.maxSchemaVersion ?? {}))
+		.filter((version): version is string => typeof version === "string" && semver.valid(version) !== null);
+}
+
 async function failWithSupportedVersionsHint(errorMessage: string): Promise<never> {
 	let supportedVersions;
 
@@ -67,7 +74,7 @@ async function failWithSupportedVersionsHint(errorMessage: string): Promise<neve
 		const versionMap = await getUI5toManifestVersionMapping();
 		supportedVersions = [
 			...new Set(
-				Object.values(versionMap).filter(
+				getMappedManifestVersions(versionMap).filter(
 					(version) => semver.gte(version, LOWEST_SUPPORTED_MANIFEST_VERSION)
 				)
 			),
@@ -78,7 +85,7 @@ async function failWithSupportedVersionsHint(errorMessage: string): Promise<neve
 
 	throw new Error(
 		errorMessage +
-		(supportedVersions ?
+		(supportedVersions?.length ?
 			`\nSupported versions are: ${supportedVersions.join(", ")}.` :
 			"")
 	);
@@ -130,14 +137,18 @@ export async function getManifestVersion(manifest: object): Promise<string> {
 }
 
 /**
- * @returns The latest manifest version
+ * @param schemaMajor Manifest schema major to use; defaults to v1 for integration cards.
+ * @returns The latest manifest version for the requested schema major
  */
-export async function getLatestManifestVersion() {
+export async function getLatestManifestVersion(schemaMajor = 1) {
 	const versionMap = await getUI5toManifestVersionMapping();
+	const versions = getMappedManifestVersions(versionMap)
+		.filter((version) => semver.major(version) === schemaMajor);
+	const latestVersion = semver.rsort(versions)[0];
 
-	if (!versionMap.latest) {
+	if (!latestVersion) {
 		throw new Error("Could not determine latest manifest version.");
 	}
 
-	return versionMap.latest;
+	return latestVersion;
 }
