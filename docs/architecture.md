@@ -504,7 +504,7 @@ The `run_manifest_validation` tool provides comprehensive schema validation for 
 
 #### Overview
 
-This tool uses the [Ajv JSON schema validator](https://www.npmjs.com/package/ajv) (specifically Ajv 2020-12) to perform validation against the official manifest schema. The schema is dynamically fetched from the [UI5 Manifest repository](https://github.com/UI5/manifest) based on the `_version` property declared in the manifest file.
+This tool uses `validateManifest` from the [`@ui5/manifest`](https://www.npmjs.com/package/@ui5/manifest) package (based on the [Ajv JSON schema validator](https://www.npmjs.com/package/ajv), supporting JSON Schema 2020-12 and Draft-07) to perform validation against the official manifest schema. The schema is dynamically fetched from the [UI5 Manifest repository](https://github.com/UI5/manifest) based on the `_version` property declared in the manifest file.
 
 #### Schema Management
 
@@ -515,7 +515,7 @@ This tool uses the [Ajv JSON schema validator](https://www.npmjs.com/package/ajv
 
 **Schema Retrieval:**
 - Schemas are fetched from: `https://raw.githubusercontent.com/UI5/manifest/v{version}/schema.json`
-- A version mapping is maintained at: `https://raw.githubusercontent.com/UI5/manifest/main/mapping.json`
+- A version mapping is maintained at: `https://raw.githubusercontent.com/UI5/manifest/main/mapping.json` (always fetched from `main` so that newly released manifest versions are picked up without a dependency update). Supported versions are derived from `$byUI5Version[*].maxSchemaVersion`, falling back to the legacy flat entries
 - Schemas are cached locally after first fetch to improve performance and reduce network requests
 - External schemas referenced by the UI5 manifest schema (e.g., Adaptive Card schema) are also fetched and cached as needed
 
@@ -524,7 +524,7 @@ This tool uses the [Ajv JSON schema validator](https://www.npmjs.com/package/ajv
 - Reads the manifest file from the provided absolute path
 - Parses the JSON content and extracts the `_version` property
 - Fetches the corresponding schema based on the version
-- Uses Ajv to validate the manifest against the schema
+- Uses `validateManifest` from `@ui5/manifest` to validate the manifest against the schema
 - Returns a detailed report of validation results, including specific error messages for any violations found
 
 #### Performance Characteristics

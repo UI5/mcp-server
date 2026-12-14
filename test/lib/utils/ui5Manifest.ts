@@ -54,6 +54,18 @@ test("getLatestManifestVersion selects the requested schema major using semantic
 	t.is(await getLatestManifestVersion(2), "2.14.0");
 });
 
+for (const [name, mapping] of Object.entries({
+	"legacy mapping": {latest: "1.75.1", 1.137: "1.75.1"},
+	"null nested mapping": {$byUI5Version: null, latest: "1.75.1", 1.137: "1.75.1"},
+})) {
+	test("getLatestManifestVersion derives the latest version from a " + name, async (t) => {
+		const {fetchCdnStub, getLatestManifestVersion} = t.context;
+		fetchCdnStub.resolves(mapping);
+
+		t.is(await getLatestManifestVersion(), "1.75.1");
+	});
+}
+
 test("getLatestManifestVersion ignores conflicting legacy entries", async (t) => {
 	const {fetchCdnStub, getLatestManifestVersion} = t.context;
 	fetchCdnStub.resolves({...versionMapping, latest: "1.99.0", 1.156: "1.99.0"} satisfies MappingFile);
@@ -80,7 +92,7 @@ test("getLatestManifestVersion handles fetch errors", async (t) => {
 
 for (const [name, mapping] of Object.entries({
 	"empty mapping": {$byUI5Version: {}},
-	"legacy-only mapping": {latest: "1.92.0", 1.155: "1.92.0"},
+	"empty nested mapping with legacy entries": {$byUI5Version: {}, latest: "1.75.1", 1.137: "1.75.1"},
 	"missing schema major": {$byUI5Version: {1.155: {maxSchemaVersion: {2: "2.14.0"}}}},
 })) {
 	test("getLatestManifestVersion rejects " + name, async (t) => {
@@ -151,6 +163,24 @@ test("getManifestSchema hints include both schema majors and ignore legacy entri
 	await t.throwsAsync(() => getManifestSchema("1.47.0"), {
 		message: "Manifest version '1.47.0' is not supported. Please upgrade to a newer one." +
 			"\nSupported versions are: 1.92.0, 2.14.0, 1.91.4, 2.13.0.",
+	});
+});
+
+test("getManifestSchema hints validate, filter, and deduplicate legacy versions", async (t) => {
+	const {getManifestSchema, fetchCdnStub} = t.context;
+	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
+		.resolves({
+			latest: "1.75.1",
+			1.137: "1.75.1",
+			1.108: "1.48.1",
+			1.107: "1.48.0",
+			1.106: "invalid",
+			1.105: 42,
+		});
+
+	await t.throwsAsync(() => getManifestSchema("1.47.0"), {
+		message: "Manifest version '1.47.0' is not supported. Please upgrade to a newer one." +
+			"\nSupported versions are: 1.75.1, 1.48.1.",
 	});
 });
 

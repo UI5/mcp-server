@@ -10,6 +10,8 @@ const schemaCache = new Map<string, object>();
 const fetchSchemaMutex = new Mutex();
 
 let UI5ToManifestVersionMapping: MappingFile | null = null;
+// Always fetch the mapping from the main branch (instead of the copy bundled with @ui5/manifest)
+// so that newly released manifest versions are picked up without a dependency update
 const MAPPING_URL = "https://raw.githubusercontent.com/UI5/manifest/main/mapping.json";
 const ui5ToManifestVersionMappingMutex = new Mutex();
 const LOWEST_SUPPORTED_MANIFEST_VERSION = "1.48.1";
@@ -62,9 +64,14 @@ async function fetchSchema(manifestVersion: string) {
 }
 
 function getMappedManifestVersions(mapping: MappingFile): string[] {
-	return Object.values(mapping.$byUI5Version ?? {})
-		.flatMap((entry) => Object.values(entry?.maxSchemaVersion ?? {}))
-		.filter((version): version is string => typeof version === "string" && semver.valid(version) !== null);
+	const versions = mapping.$byUI5Version == null ?
+			Object.values(mapping) :
+			Object.values(mapping.$byUI5Version)
+				.flatMap((entry) => Object.values(entry?.maxSchemaVersion ?? {}));
+
+	return versions.filter((version): version is string =>
+		typeof version === "string" && semver.valid(version) !== null
+	);
 }
 
 async function failWithSupportedVersionsHint(errorMessage: string): Promise<never> {
