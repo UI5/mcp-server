@@ -4,6 +4,7 @@ import esmock from "esmock";
 import {readFile} from "fs/promises";
 import path from "path";
 import {fileURLToPath} from "url";
+import type {MappingFile} from "@ui5/manifest";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, "..", "..", "..", "fixtures", "manifest_validation");
@@ -43,8 +44,10 @@ test("runValidation successfully validates valid manifest", async (t) => {
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 		.resolves({
-			"1.79.0": "1.79.0",
-		});
+			$byUI5Version: {
+				1.141: {maxSchemaVersion: {1: "1.79.0", 2: "2.2.0"}},
+			},
+		} satisfies MappingFile);
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/v1.79.0/schema.json")
 		.resolves(schemaFixture);
@@ -62,8 +65,10 @@ test("runValidation successfully validates 1.68.0 manifest (with schema workarou
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 		.resolves({
-			"1.68.0": "1.68.0",
-		});
+			$byUI5Version: {
+				1.131: {maxSchemaVersion: {1: "1.68.0", 2: "2.0.0"}},
+			},
+		} satisfies MappingFile);
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/v1.68.0/schema.json")
 		.resolves(schemaFixture);
@@ -81,16 +86,18 @@ test("runValidation fails to validate 1.48.0 manifest", async (t) => {
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 		.resolves({
-			"1.48.0": "1.48.0",
-			"1.48.1": "1.48.1",
-		});
+			$byUI5Version: {
+				1.108: {maxSchemaVersion: {1: "1.48.0", 2: "2.0.0"}},
+				1.109: {maxSchemaVersion: {1: "1.48.1", 2: "2.0.0"}},
+			},
+		} satisfies MappingFile);
 
 	await t.throwsAsync(() => {
 		return runValidation(path.join(fixturesPath, "manifest-148.json"));
 	}, {
 		message: "Manifest version '1.48.0' is not supported. " +
 			"Please upgrade to a newer one." +
-			"\nSupported versions are: 1.48.1.",
+			"\nSupported versions are: 2.0.0, 1.48.1.",
 	});
 });
 
@@ -99,8 +106,10 @@ test("runValidation successfully validates 1.49.0 manifest (minimum supported ve
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 		.resolves({
-			"1.49.0": "1.49.0",
-		});
+			$byUI5Version: {
+				1.109: {maxSchemaVersion: {1: "1.49.0", 2: "2.0.0"}},
+			},
+		} satisfies MappingFile);
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/v1.49.0/schema.json")
 		.resolves(schemaFixture_149);
@@ -141,8 +150,10 @@ test("runValidation successfully validates valid manifest after first attempt en
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 		.resolves({
-			"1.79.0": "1.79.0",
-		});
+			$byUI5Version: {
+				1.141: {maxSchemaVersion: {1: "1.79.0", 2: "2.2.0"}},
+			},
+		} satisfies MappingFile);
 
 	fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/v1.79.0/schema.json")
 		.resolves(schemaFixture);
@@ -151,7 +162,7 @@ test("runValidation successfully validates valid manifest after first attempt en
 		await runValidation(path.join(fixturesPath, "missing-version-manifest.json"));
 	}, {
 		message: "Manifest does not contain a '_version' property." +
-			"\nSupported versions are: 1.79.0.",
+			"\nSupported versions are: 1.79.0, 2.2.0.",
 	});
 
 	const result = await runValidation(path.join(fixturesPath, "valid-manifest.json"));
@@ -168,8 +179,10 @@ test("runValidation successfully validates valid manifest after first attempt en
 
 		fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/main/mapping.json")
 			.resolves({
-				"1.79.0": "1.79.0",
-			});
+				$byUI5Version: {
+					1.141: {maxSchemaVersion: {1: "1.79.0", 2: "2.2.0"}},
+				},
+			} satisfies MappingFile);
 
 		fetchCdnStub.withArgs("https://raw.githubusercontent.com/UI5/manifest/v1.79.0/schema.json")
 			.onFirstCall()
@@ -181,7 +194,7 @@ test("runValidation successfully validates valid manifest after first attempt en
 			await runValidation(path.join(fixturesPath, "valid-manifest.json"));
 		}, {
 			message: "Failed to fetch schema for manifest version '1.79.0': Failed to fetch schema" +
-				"\nSupported versions are: 1.79.0.",
+				"\nSupported versions are: 1.79.0, 2.2.0.",
 		});
 
 		const result = await runValidation(path.join(fixturesPath, "valid-manifest.json"));
