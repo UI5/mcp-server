@@ -1,4 +1,5 @@
 import path from "node:path";
+import {readdir} from "node:fs/promises";
 import {graphFromObject} from "@ui5/project/graph";
 import {dirExists, fileExists, InvalidInputError} from "../../utils.js";
 import {GetProjectInfoResult} from "./schema.js";
@@ -48,13 +49,47 @@ const KNOWN_SRC_DIRS = [
 	"webapp", "src",
 ];
 
+const EXCLUDED_UI5_YAML_FILES = new Set([
+	"ui5-workspace.yaml",
+]);
+
+function isUi5ProjectYamlFile(fileName: string): boolean {
+	return fileName === "ui5.yaml" ||
+		(fileName.startsWith("ui5-") && fileName.endsWith(".yaml") && !EXCLUDED_UI5_YAML_FILES.has(fileName));
+}
+
+async function findUi5YamlFiles(dir: string): Promise<string[]> {
+	let entries;
+	try {
+		entries = await readdir(dir, {withFileTypes: true});
+	} catch {
+		return [];
+	}
+
+	const yamlFiles = entries
+		.filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && isUi5ProjectYamlFile(entry.name))
+		.map((entry) => entry.name);
+
+	// Prefer ui5-local.yaml, then ui5.yaml, then any other ui5-*.yaml sorted alphabetically
+	const priority = (name: string) => {
+		if (name === "ui5-local.yaml") return 0;
+		if (name === "ui5.yaml") return 1;
+		return 2;
+	};
+	return yamlFiles.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+}
+
+function hasConsumableFrameworkVersion(graph: ProjectGraph): boolean {
+	const version = graph.getRoot().getFrameworkVersion();
+	return Boolean(version && !version.endsWith("-SNAPSHOT"));
+}
+
 async function findProjectRoot(dir: string): Promise<string> {
 	let currentDir = dir;
 	let lastDirName: string | undefined;
 	while (currentDir !== path.parse(currentDir).root) {
-		const ui5YamlPath = path.join(currentDir, "ui5.yaml");
 		const packageJsonPath = path.join(currentDir, "package.json");
-		if (await fileExists(ui5YamlPath) || await fileExists(packageJsonPath)) {
+		if (await fileExists(packageJsonPath) || (await findUi5YamlFiles(currentDir)).length > 0) {
 			return currentDir;
 		}
 		if (lastDirName && KNOWN_SRC_DIRS.includes(lastDirName)) {
@@ -68,65 +103,10 @@ async function findProjectRoot(dir: string): Promise<string> {
 	throw new InvalidInputError(`Unable to locate a UI5 project in directory ${dir} or any of its parents`);
 }
 
-async function getProjectGraph(rootDir: string): Promise<ProjectGraph> {
-	let rootConfigPath, rootConfiguration;
-
-	// Prefer ui5-local.yaml over ui5.yaml since that is usually where a framework version is configured
-	const ui5YamlPaths = ["ui5-local.yaml", "ui5.yaml"];
-
-	// Check if ui5.yaml or ui5-local.yaml exists in the root directory
-	for (const yamlPath of ui5YamlPaths) {
-		const fullPath = path.join(rootDir, yamlPath);
-		if (await fileExists(fullPath)) {
-			rootConfigPath = fullPath;
-			break;
-		}
-	}
-
-	if (!rootConfigPath) {
-		// Could not find a ui5.yaml file
-		// => Attempt to create a "virtual" project depending on the directory structure
-		const dirChecks = await Promise.all([
-			dirExists(path.join(rootDir, "webapp")),
-			dirExists(path.join(rootDir, "src", "main", "webapp")),
-			dirExists(path.join(rootDir, "src", "main", "jslib")),
-			dirExists(path.join(rootDir, "src", "main", "js")),
-			dirExists(path.join(rootDir, "src", "main", "uilib")),
-			dirExists(path.join(rootDir, "src")),
-			dirExists(path.join(rootDir, "WebContent")),
-		]);
-
-		if (dirChecks[0]) {
-			// Common app with webapp folder
-			rootConfiguration = createProjectConfig("application", "webapp");
-		} else if (dirChecks[1]) {
-			// Legacy app with src/main/webapp folder
-			rootConfiguration = createProjectConfig("application", "src/main/webapp");
-		} else if (dirChecks[2]) {
-			// Library with src/main/jslib folder
-			rootConfiguration = createProjectConfig("library", "src/main/jslib", "src/test/jslib");
-		} else if (dirChecks[3]) {
-			// Library with src/main/js folder
-			rootConfiguration = createProjectConfig("library", "src/main/js", "src/test/js");
-		} else if (dirChecks[4]) {
-			// Library with src/main/uilib folder
-			rootConfiguration = createProjectConfig("library", "src/main/uilib", "src/test/uilib");
-		} else if (dirChecks[5]) {
-			// Library with src folder
-			rootConfiguration = createProjectConfig("library", "src", "test");
-		} else if (dirChecks[6]) {
-			// Legacy app with WebContent folder
-			rootConfiguration = createProjectConfig("application", "WebContent");
-		}
-	}
-
-	if (!rootConfigPath && !rootConfiguration) {
-		throw new InvalidInputError(
-			`Unable to find a UI5 project at ${rootDir}. ` +
-			`Make sure the provided path is correct and contains a valid UI5 project`
-		);
-	}
-
+async function createGraphFromConfig(
+	rootDir: string,
+	{rootConfigPath, rootConfiguration}: {rootConfigPath?: string; rootConfiguration?: ProjectConfig}
+): Promise<ProjectGraph> {
 	try {
 		return await graphFromObject({
 			dependencyTree: {
@@ -146,6 +126,75 @@ async function getProjectGraph(rootDir: string): Promise<ProjectGraph> {
 			`Error: ${err instanceof Error ? err.message : String(err)}`,
 			{cause: err});
 	}
+}
+
+async function getProjectGraph(rootDir: string): Promise<ProjectGraph> {
+	const ui5YamlFiles = await findUi5YamlFiles(rootDir);
+	if (ui5YamlFiles.length > 0) {
+		let fallbackGraph: ProjectGraph | undefined;
+		let lastError: unknown;
+		for (const yamlFile of ui5YamlFiles) {
+			const rootConfigPath = path.join(rootDir, yamlFile);
+			try {
+				const graph = await createGraphFromConfig(rootDir, {rootConfigPath});
+				if (hasConsumableFrameworkVersion(graph)) {
+					return graph;
+				}
+				fallbackGraph ??= graph;
+			} catch (err) {
+				lastError = err;
+			}
+		}
+		if (fallbackGraph) {
+			return fallbackGraph;
+		}
+		throw lastError;
+	}
+
+	// Could not find any ui5*.yaml file
+	// => Attempt to create a "virtual" project depending on the directory structure
+	let rootConfiguration;
+	const dirChecks = await Promise.all([
+		dirExists(path.join(rootDir, "webapp")),
+		dirExists(path.join(rootDir, "src", "main", "webapp")),
+		dirExists(path.join(rootDir, "src", "main", "jslib")),
+		dirExists(path.join(rootDir, "src", "main", "js")),
+		dirExists(path.join(rootDir, "src", "main", "uilib")),
+		dirExists(path.join(rootDir, "src")),
+		dirExists(path.join(rootDir, "WebContent")),
+	]);
+
+	if (dirChecks[0]) {
+		// Common app with webapp folder
+		rootConfiguration = createProjectConfig("application", "webapp");
+	} else if (dirChecks[1]) {
+		// Legacy app with src/main/webapp folder
+		rootConfiguration = createProjectConfig("application", "src/main/webapp");
+	} else if (dirChecks[2]) {
+		// Library with src/main/jslib folder
+		rootConfiguration = createProjectConfig("library", "src/main/jslib", "src/test/jslib");
+	} else if (dirChecks[3]) {
+		// Library with src/main/js folder
+		rootConfiguration = createProjectConfig("library", "src/main/js", "src/test/js");
+	} else if (dirChecks[4]) {
+		// Library with src/main/uilib folder
+		rootConfiguration = createProjectConfig("library", "src/main/uilib", "src/test/uilib");
+	} else if (dirChecks[5]) {
+		// Library with src folder
+		rootConfiguration = createProjectConfig("library", "src", "test");
+	} else if (dirChecks[6]) {
+		// Legacy app with WebContent folder
+		rootConfiguration = createProjectConfig("application", "WebContent");
+	}
+
+	if (!rootConfiguration) {
+		throw new InvalidInputError(
+			`Unable to find a UI5 project at ${rootDir}. ` +
+			`Make sure the provided path is correct and contains a valid UI5 project`
+		);
+	}
+
+	return createGraphFromConfig(rootDir, {rootConfiguration});
 }
 
 interface ProjectConfig {
